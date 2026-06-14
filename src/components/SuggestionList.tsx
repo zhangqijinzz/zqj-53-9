@@ -1,9 +1,8 @@
 import React, { useMemo } from 'react';
-import { Wand2, ArrowRight, ThumbsUp } from 'lucide-react';
+import { Wand2, ArrowRight, ThumbsUp, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { usePaletteStore, ColorRole, ROLE_LABEL } from '@/store/usePaletteStore';
-import { generateSuggestions, Suggestion } from '@/utils/suggestEngine';
+import { generateSuggestions, Suggestion, PAIR_LABEL, PairImpact } from '@/utils/suggestEngine';
 import { formatRatio, wcagPass, getOverallLevel, levelColor } from '@/utils/contrastCalc';
-import { ROLE_ORDER } from '@/store/usePaletteStore';
 
 interface Props {
   role: ColorRole;
@@ -12,6 +11,44 @@ interface Props {
   onApply: (hex: string) => void;
   roleAccent: string;
 }
+
+const ImpactBadge: React.FC<{ impact: PairImpact; compact?: boolean }> = ({ impact, compact }) => {
+  const { direction, pctChange, delta } = impact;
+  const pctStr = Math.abs(pctChange) >= 1 ? `${pctChange > 0 ? '+' : ''}${pctChange.toFixed(0)}%` : '';
+  const deltaStr = `${delta > 0 ? '+' : ''}${delta.toFixed(2)}`;
+
+  if (direction === 'up') {
+    return (
+      <span
+        className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded border border-emerald-300 bg-emerald-50 text-emerald-700"
+        title={`${PAIR_LABEL[impact.pair]}: ${formatRatio(impact.beforeRatio)} → ${formatRatio(impact.afterRatio)} (${deltaStr})`}
+      >
+        <TrendingUp size={9} />
+        {compact ? pctStr || deltaStr : `${PAIR_LABEL[impact.pair]} ${pctStr || deltaStr}`}
+      </span>
+    );
+  }
+  if (direction === 'down') {
+    return (
+      <span
+        className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded border border-rose-300 bg-rose-50 text-rose-700"
+        title={`${PAIR_LABEL[impact.pair]}: ${formatRatio(impact.beforeRatio)} → ${formatRatio(impact.afterRatio)} (${deltaStr})`}
+      >
+        <TrendingDown size={9} />
+        {compact ? pctStr || deltaStr : `${PAIR_LABEL[impact.pair]} ${pctStr || deltaStr}`}
+      </span>
+    );
+  }
+  return (
+    <span
+      className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded border border-stone-300 bg-stone-50 text-stone-500"
+      title={`${PAIR_LABEL[impact.pair]}: ${formatRatio(impact.beforeRatio)} → ${formatRatio(impact.afterRatio)}`}
+    >
+      <Minus size={9} />
+      {compact ? '±0' : `${PAIR_LABEL[impact.pair]} ±0`}
+    </span>
+  );
+};
 
 const RoleSection: React.FC<Props> = ({ role, against, suggestions, onApply, roleAccent }) => {
   const { colors } = usePaletteStore();
@@ -46,64 +83,74 @@ const RoleSection: React.FC<Props> = ({ role, against, suggestions, onApply, rol
           const improvedPct = s.contrast.ratio > wcagPass(current, againstHex).ratio
             ? `+${((s.contrast.ratio / wcagPass(current, againstHex).ratio - 1) * 100).toFixed(0)}%`
             : '';
+
           return (
             <div
               key={idx}
-              className="group flex items-center gap-3 p-2 rounded-lg border border-canvas-100 hover:border-brand-300 hover:bg-brand-50/30 transition-all duration-150"
+              className="group flex flex-col gap-2 p-2 rounded-lg border border-canvas-100 hover:border-brand-300 hover:bg-brand-50/30 transition-all duration-150"
             >
-              <div className="flex items-center gap-1 shrink-0">
-                <div
-                  className="w-8 h-8 rounded-md border border-canvas-200 shadow-sm flex items-center justify-center text-[9px] font-mono"
-                  style={{ backgroundColor: current }}
-                  title={`原 ${current}`}
-                >
-                  原
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-1 shrink-0">
+                  <div
+                    className="w-8 h-8 rounded-md border border-canvas-200 shadow-sm flex items-center justify-center text-[9px] font-mono"
+                    style={{ backgroundColor: current }}
+                    title={`原 ${current}`}
+                  >
+                    原
+                  </div>
+                  <ArrowRight size={12} className="text-stone-400" />
+                  <div
+                    className="w-8 h-8 rounded-md border border-canvas-200 shadow-sm"
+                    style={{ backgroundColor: s.hex }}
+                    title={s.hex}
+                  />
                 </div>
-                <ArrowRight size={12} className="text-stone-400" />
-                <div
-                  className="w-8 h-8 rounded-md border border-canvas-200 shadow-sm"
-                  style={{ backgroundColor: s.hex }}
-                  title={s.hex}
-                />
-              </div>
 
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-mono text-xs font-bold text-stone-800">{s.hex}</span>
-                  <span className="font-mono text-[11px] text-stone-500 line-through opacity-60">
-                    {current} ({currentContrast})
-                  </span>
-                  {improvedPct && (
-                    <span className="text-[10px] font-bold text-brand-600 bg-brand-50 border border-brand-200 px-1.5 py-0.5 rounded">
-                      {improvedPct}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-xs font-bold text-stone-800">{s.hex}</span>
+                    <span className="font-mono text-[11px] text-stone-500 line-through opacity-60">
+                      {current} ({currentContrast})
                     </span>
-                  )}
+                    {improvedPct && (
+                      <span className="text-[10px] font-bold text-brand-600 bg-brand-50 border border-brand-200 px-1.5 py-0.5 rounded">
+                        {improvedPct}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span
+                      className="font-mono text-[11px] font-bold"
+                      style={{ color: levelC }}
+                    >
+                      {formatRatio(s.contrast.ratio)}
+                    </span>
+                    <span
+                      className="text-[9px] font-bold px-1.5 py-0.5 rounded border"
+                      style={{ color: levelC, borderColor: levelC + '40', backgroundColor: levelC + '10' }}
+                    >
+                      {level}
+                    </span>
+                    <span className="text-[10px] text-stone-400 font-mono">
+                      Δ {(s.distance).toFixed(0)}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 mt-0.5">
-                  <span
-                    className="font-mono text-[11px] font-bold"
-                    style={{ color: levelC }}
-                  >
-                    {formatRatio(s.contrast.ratio)}
-                  </span>
-                  <span
-                    className="text-[9px] font-bold px-1.5 py-0.5 rounded border"
-                    style={{ color: levelC, borderColor: levelC + '40', backgroundColor: levelC + '10' }}
-                  >
-                    {level}
-                  </span>
-                  <span className="text-[10px] text-stone-400 font-mono">
-                    Δ {(s.distance).toFixed(0)}
-                  </span>
-                </div>
+
+                <button
+                  onClick={() => onApply(s.hex)}
+                  className="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-white bg-brand-500 hover:bg-brand-600 shadow-soft hover:-translate-y-0.5 transition-all"
+                >
+                  <ThumbsUp size={12} /> 应用
+                </button>
               </div>
 
-              <button
-                onClick={() => onApply(s.hex)}
-                className="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-white bg-brand-500 hover:bg-brand-600 shadow-soft hover:-translate-y-0.5 transition-all"
-              >
-                <ThumbsUp size={12} /> 应用
-              </button>
+              <div className="flex items-center flex-wrap gap-1 pl-11">
+                <span className="text-[9px] text-stone-400 font-medium mr-1">六组联动:</span>
+                {s.pairImpacts.map((impact, i) => (
+                  <ImpactBadge key={i} impact={impact} compact />
+                ))}
+              </div>
             </div>
           );
         })}
@@ -121,23 +168,23 @@ const SuggestionList: React.FC = () => {
   const { colors, setColor } = usePaletteStore();
 
   const textOnBg = useMemo(
-    () => generateSuggestions(colors.text, colors.background, { targetRatio: 4.5, count: 4 }),
-    [colors.text, colors.background],
+    () => generateSuggestions(colors.text, colors.background, 'text', colors, { targetRatio: 4.5, count: 4 }),
+    [colors],
   );
 
   const textOnPrimary = useMemo(
-    () => generateSuggestions(colors.text, colors.primary, { targetRatio: 4.5, count: 3 }),
-    [colors.text, colors.primary],
+    () => generateSuggestions(colors.text, colors.primary, 'text', colors, { targetRatio: 4.5, count: 3 }),
+    [colors],
   );
 
   const primaryOnBg = useMemo(
-    () => generateSuggestions(colors.primary, colors.background, { targetRatio: 3, count: 4 }),
-    [colors.primary, colors.background],
+    () => generateSuggestions(colors.primary, colors.background, 'primary', colors, { targetRatio: 3, count: 4 }),
+    [colors],
   );
 
   const secondaryOnBg = useMemo(
-    () => generateSuggestions(colors.secondary, colors.background, { targetRatio: 3, count: 4 }),
-    [colors.secondary, colors.background],
+    () => generateSuggestions(colors.secondary, colors.background, 'secondary', colors, { targetRatio: 3, count: 4 }),
+    [colors],
   );
 
   const rawSections: { role: ColorRole; against: ColorRole; list: Suggestion[]; accent: string }[] = [
@@ -160,7 +207,7 @@ const SuggestionList: React.FC = () => {
         <div>
           <h3 className="font-display font-semibold text-stone-800">智能替代建议</h3>
           <p className="text-[11px] text-stone-500">
-            基于相似度优先算法，寻找相近但对比度更高的替代色
+            基于相似度优先算法，寻找相近但对比度更高的替代色。六组联动标识表示替换后对各配对对比度的影响方向
           </p>
         </div>
       </div>

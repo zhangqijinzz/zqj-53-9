@@ -1,18 +1,87 @@
-import { hexToRgb, rgbToHex, rgbToHsl, hslToRgb, adjustLightness, adjustSaturation, adjustHue, colorDistanceCIE76 } from './colorUtils';
+import { hexToRgb, rgbToHex, rgbToHsl, hslToRgb, adjustLightness, adjustSaturation, colorDistanceCIE76 } from './colorUtils';
 import { wcagPass, WcagResult, contrastRatio } from './contrastCalc';
+import { ColorRole } from '@/store/usePaletteStore';
+
+export type PairName =
+  | 'textOnBg'
+  | 'primaryOnBg'
+  | 'secondaryOnBg'
+  | 'textOnPrimary'
+  | 'textOnSecondary'
+  | 'primarySecondary';
+
+export const PAIR_LABEL: Record<PairName, string> = {
+  textOnBg: '文字/背景',
+  primaryOnBg: '主色/背景',
+  secondaryOnBg: '辅色/背景',
+  textOnPrimary: '文字/主色',
+  textOnSecondary: '文字/辅色',
+  primarySecondary: '主色/辅色',
+};
+
+export const PAIR_ROLES: Record<PairName, [ColorRole, ColorRole]> = {
+  textOnBg: ['text', 'background'],
+  primaryOnBg: ['primary', 'background'],
+  secondaryOnBg: ['secondary', 'background'],
+  textOnPrimary: ['text', 'primary'],
+  textOnSecondary: ['text', 'secondary'],
+  primarySecondary: ['primary', 'secondary'],
+};
+
+export interface PairImpact {
+  pair: PairName;
+  beforeRatio: number;
+  afterRatio: number;
+  delta: number;
+  direction: 'up' | 'down' | 'same';
+  pctChange: number;
+}
 
 export interface Suggestion {
   hex: string;
   distance: number;
   contrast: WcagResult;
   againstHex: string;
+  pairImpacts: PairImpact[];
 }
+
+type PaletteColors = Record<ColorRole, string>;
+
+const computePairImpacts = (
+  role: ColorRole,
+  newHex: string,
+  palette: PaletteColors
+): PairImpact[] => {
+  const newPalette = { ...palette, [role]: newHex };
+  const impacts: PairImpact[] = [];
+
+  (Object.keys(PAIR_ROLES) as PairName[]).forEach((pair) => {
+    const [roleA, roleB] = PAIR_ROLES[pair];
+    const beforeRatio = contrastRatio(palette[roleA], palette[roleB]);
+    const afterRatio = contrastRatio(newPalette[roleA], newPalette[roleB]);
+    const delta = afterRatio - beforeRatio;
+    const direction = delta > 0.01 ? 'up' : delta < -0.01 ? 'down' : 'same';
+    const pctChange = beforeRatio > 0 ? ((afterRatio / beforeRatio) - 1) * 100 : 0;
+    impacts.push({
+      pair,
+      beforeRatio,
+      afterRatio,
+      delta,
+      direction,
+      pctChange,
+    });
+  });
+
+  return impacts;
+};
 
 const exploreNeighborhood = (
   baseHex: string,
   againstHex: string,
   steps: number,
-  count: number
+  count: number,
+  role: ColorRole,
+  palette: PaletteColors
 ): Suggestion[] => {
   const results: Suggestion[] = [];
   const baseHsl = rgbToHsl(hexToRgb(baseHex));
@@ -38,6 +107,7 @@ const exploreNeighborhood = (
       againstHex,
       contrast,
       distance: colorDistanceCIE76(baseHex, hex),
+      pairImpacts: computePairImpacts(role, hex, palette),
     });
   }
 
@@ -52,6 +122,7 @@ const exploreNeighborhood = (
         hex, againstHex,
         contrast: wcagPass(hex, againstHex),
         distance: colorDistanceCIE76(baseHex, hex),
+        pairImpacts: computePairImpacts(role, hex, palette),
       });
     }
   }
@@ -78,6 +149,8 @@ const lightnessPush = (baseHex: string, againstHex: string, targetMinRatio = 4.5
 export const generateSuggestions = (
   baseHex: string,
   againstHex: string,
+  role: ColorRole,
+  palette: PaletteColors,
   options: { targetRatio?: number; count?: number } = {}
 ): Suggestion[] => {
   const { targetRatio = 4.5, count = 5 } = options;
@@ -85,9 +158,9 @@ export const generateSuggestions = (
   const baseIsFailing = baseResult.ratio < targetRatio;
 
   const all: Suggestion[] = [];
-  all.push(...exploreNeighborhood(baseHex, againstHex, 1, 24));
-  all.push(...exploreNeighborhood(baseHex, againstHex, 2, 18));
-  all.push(...exploreNeighborhood(baseHex, againstHex, 3, 12));
+  all.push(...exploreNeighborhood(baseHex, againstHex, 1, 24, role, palette));
+  all.push(...exploreNeighborhood(baseHex, againstHex, 2, 18, role, palette));
+  all.push(...exploreNeighborhood(baseHex, againstHex, 3, 12, role, palette));
 
   const pushed = lightnessPush(baseHex, againstHex, targetRatio);
   if (pushed) {
@@ -95,6 +168,7 @@ export const generateSuggestions = (
       hex: pushed, againstHex,
       contrast: wcagPass(pushed, againstHex),
       distance: colorDistanceCIE76(baseHex, pushed),
+      pairImpacts: computePairImpacts(role, pushed, palette),
     });
   }
 
@@ -122,18 +196,20 @@ export const generateSuggestions = (
 
 export const generateTextBgSuggestions = (
   background: string,
-  currentText: string
+  currentText: string,
+  palette: PaletteColors
 ): Suggestion[] => {
-  return generateSuggestions(currentText, background, { targetRatio: 4.5, count: 5 });
+  return generateSuggestions(currentText, background, 'text', palette, { targetRatio: 4.5, count: 5 });
 };
 
 export const generatePrimarySuggestions = (
   primary: string,
   background: string,
-  text: string
+  text: string,
+  palette: PaletteColors
 ): Suggestion[] => {
-  const a = generateSuggestions(primary, background, { targetRatio: 3, count: 4 });
-  const b = generateSuggestions(primary, text, { targetRatio: 4.5, count: 4 });
+  const a = generateSuggestions(primary, background, 'primary', palette, { targetRatio: 3, count: 4 });
+  const b = generateSuggestions(primary, text, 'primary', palette, { targetRatio: 4.5, count: 4 });
   const combined = [...a, ...b]
     .sort((x, y) => x.distance - y.distance);
   const seen = new Set<string>();
